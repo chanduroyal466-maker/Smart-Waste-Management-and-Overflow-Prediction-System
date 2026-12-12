@@ -8,9 +8,9 @@
 <meta name="claude:search" content="A smart waste dashboard that predicts when bins will overflow from sample or uploaded CSV data. It shows priority levels, a truck route, weather what-if controls, waste trends and a trainable photo-based waste type sorter.">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#e9efe9;--card:#fff;--ink:#12302a;--mute:#566b65;--line:#cbd8d1;--crit:#d6293e;--high:#e8750a;--med:#c9a100;--low:#23875a;--acc:#0d5c4b;--on:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root{--bg:#e9efe9;--card:#fff;--ink:#12302a;--mute:#566b65;--line:#cbd8d1;--crit:#d6293e;--high:#e8750a;--med:#c9a100;--low:#23875a;--stale:#64748b;--acc:#0d5c4b;--on:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1d19;--card:#162b25;--ink:#e4f1ea;--mute:#9bb3ab;--line:#2c473f;--acc:#6ad1b0;--on:#0e1d19;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#0e1d19;--card:#162b25;--ink:#e4f1ea;--mute:#9bb3ab;--line:#2c473f;--acc:#6ad1b0;--on:#0e1d19;color-scheme:dark}
+:root[data-theme=dark]{--bg:#0e1d19;--card:#162b25;--ink:#e4f1ea;--mute:#9bb3ab;--line:#2c473f;--stale:#94a3b8;--acc:#6ad1b0;--on:#0e1d19;color-scheme:dark}
 *{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Figtree,system-ui,sans-serif}
 main{flex:1;min-width:0;max-width:1150px;padding:20px 16px 50px}
@@ -55,7 +55,7 @@ canvas{display:none}img{max-width:160px;border-radius:8px}
 </div>
 <p id="status" role="status"></p>
 <div id="map" class="row"></div>
-<p><small>CSV needs: bin_id, timestamp (ISO, DD/MM/YYYY, MM/DD/YYYY, or Unix epoch), fill_level (0–100). Optional: split time column, latitude, longitude, location, rain_mm, temperature, holiday (0/1).</small></p>
+<p><small>CSV needs: bin_id, timestamp (ISO, DD/MM/YYYY, MM/DD/YYYY, or Unix epoch), fill_level (0–100). For liters, include capacity_l. Rows older than 48 hours are marked stale and excluded from forecasts and routes. Select MM/DD/YYYY below for ambiguous US dates.</small></p>
 
 <section>
 <h2>Weather and day forecast</h2>
@@ -92,7 +92,7 @@ canvas{display:none}img{max-width:160px;border-radius:8px}
 
 <section>
 <h2>Waste type detection</h2>
-<p class="m">Teach it first: add at least 2 photos for each type you want recognised, then test a new photo. Uses center-weighted color, brightness, and edge-texture patterns.</p>
+<p class="m">This is a user-trained photo similarity demo, not a validated waste classifier. Add at least 2 correctly labeled photos per class. Results show the closest training class and similarity only; they are not accuracy or confidence scores. Verify labels against real examples.</p>
 <div class="row">
 <select id="cls" aria-label="Waste type"><option>Plastic</option><option>Paper</option><option>Metal</option><option>Organic</option></select>
 <label class="file">Add training photos <input type="file" id="train" accept="image/*" multiple></label>
@@ -105,7 +105,7 @@ canvas{display:none}img{max-width:160px;border-radius:8px}
 </main>
 </div>
 <script>
-const $=id=>document.getElementById(id),HR=36e5,COL={Critical:'--crit',High:'--high',Medium:'--med',Low:'--low'};
+const $=id=>document.getElementById(id),HR=36e5,COL={Critical:'--crit',High:'--high',Medium:'--med',Low:'--low',Stale:'--stale'};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let rows=[],bins=[],W,now,mae,trend,raw,medium=false,routeReq=0;
 const osrmCache=new Map();
@@ -114,7 +114,8 @@ function sample(){
  let s=7;const r=()=>(s=s*16807%2147483647)/2147483647,out=[];
  const names=['Bus Stand','Railway Station','Market Road','Temple Street','University Gate','Hospital Lane','Bhavani Nagar','Air Bypass Road','Tilak Road','KT Road','MR Palli','Korlagunta','Leela Mahal','Ramanuja Circle'];
  names.forEach((n,i)=>{const lat=13.62+r()*.035,lon=79.40+r()*.045,base=.7+r()*2.2;let f=r()*50;
-  for(let h=0;h<=45*24+12;h+=3){const d=new Date(2026,9,25,h),day=Math.floor(h/24),wk=d.getDay()%6==0,rain=(day*7)%11<2?12:0,hr=d.getHours();
+  const start=Date.now()-45.5*24*HR;
+  for(let h=0;h<=45*24+12;h+=3){const d=new Date(start+h*HR),day=Math.floor(h/24),wk=d.getDay()%6==0,rain=(day*7)%11<2?12:0,hr=d.getHours();
    f=Math.min(100,f+base*3*(wk?1.35:1)*(hr>=8&&hr<=21?1.35:.45)*(1+rain/80)*(.7+r()*.6));
    if(hr==6&&f>45+r()*45)f=r()*8;
    out.push({id:'BIN-'+String(i+1).padStart(2,'0'),t:+d,f,lat,lon,loc:n,rain,temp:27+(day%7),hol:day%19==5?1:0})}});
@@ -147,25 +148,21 @@ function train(){
  W=solve(A,v);
  const test=pairs.slice(cut).filter(q=>q.c.f<100);
  mae=test.length?test.reduce((s,q)=>s+Math.abs(q.p.f+Math.max(0,dot(W,q.x))*(trainMean[q.id]||0)*q.dt-q.c.f),0)/test.length:null;
- now=rows.reduce((m,r)=>Math.max(m,r.t),0)}
+ now=Math.min(Date.now(),rows.reduce((m,r)=>Math.max(m,r.t),0))}
 
 function predict(){
  const rain=+$('rain').value,temp=+$('temp').value,hol=+$('hol').checked;
  bins.forEach(b=>{
-  let f=b.f,tCursor=b.t;
-  const staleHrs=Math.max(0,Math.floor((now-b.t)/HR));
-  for(let s=0;s<Math.min(staleHrs,168)&&f<100;s++){
-   f+=Math.max(0,dot(W,feat(tCursor,rain,temp,hol)))*b.mean;
-   tCursor+=HR;
-  }
-  b.projNow=Math.min(100,f);
+  b.stale=Date.now()-b.t>48*HR;
+  if(b.stale){b.projNow=b.f;b.eta=Infinity;b.pr='Stale';return}
+  let f=b.f;b.projNow=b.f;
   let h=0;
   while(f<100&&h<168){f+=Math.max(0,dot(W,feat(Math.max(now,b.t)+h*HR,rain,temp,hol)))*b.mean;h++}
   b.eta=b.f>=100||b.projNow>=100?0:f>=100?h:Infinity;
   b.pr=b.f>=90||b.projNow>=90||b.eta<=6||(rain>=10&&b.f>=80)?'Critical':b.f>=70||b.projNow>=70||b.eta<=12?'High':b.f>=45||b.projNow>=45||b.eta<=30?'Medium':'Low'});
  bins.sort((a,b)=>a.eta-b.eta||b.f-a.f)}
 
-const eta=b=>b.eta==0?'Overflowing or due now':b.eta==Infinity?'Over 7 days':b.eta<48?'about '+Math.max(1,Math.round(b.eta))+' h':'about '+Math.round(b.eta/24)+' days';
+const eta=b=>b.stale?'Stale data — update sensor':b.eta==0?'Overflowing or due now':b.eta==Infinity?'Over 7 days':b.eta<48?'about '+Math.max(1,Math.round(b.eta))+' h':'about '+Math.round(b.eta/24)+' days';
 const km=(a,b)=>{const k=Math.PI/180;return 12742*Math.asin(Math.sqrt(Math.sin((b.lat-a.lat)*k/2)**2+Math.cos(a.lat*k)*Math.cos(b.lat*k)*Math.sin((b.lon-a.lon)*k/2)**2))};
 const len=(p,distFn=km)=>p.slice(1).reduce((s,q,i)=>s+distFn(p[i],q),0);
 
@@ -216,10 +213,15 @@ function renderRouteUI(geo,pick,dep,path,dKm,allKm,durMin,roadPolys,modeNote){
  const XY=p=>[padL+(p.lon-minLon)/dn*(svgW-padL-padR),svgH-padB-(p.lat-minLat)/dl*(svgH-padT-padB)];
  const [dx,dy]=XY(dep);
  const placed=[{x1:dx-8,y1:dy-8,x2:dx+98,y2:dy+14}];
- geo.forEach(b=>{const[x,y]=XY(b);placed.push({x1:x-7,y1:y-7,x2:x+7,y2:y+7})});
  const overlap=(a,b)=>!(a.x2<b.x1||a.x1>b.x2||a.y2<b.y1||a.y1>b.y2);
- const order=[...geo].sort((a,b)=>({Critical:0,High:1,Medium:2,Low:3}[a.pr]-{Critical:0,High:1,Medium:2,Low:3}[b.pr]));
- const labels=order.map(b=>{
+ const order=[...geo].sort((a,b)=>({Critical:0,High:1,Medium:2,Low:3,Stale:4}[a.pr]-{Critical:0,High:1,Medium:2,Low:3,Stale:4}[b.pr]));
+ const pts=geo.map(b=>XY(b)),spreadX=Math.max(...pts.map(p=>p[0]))-Math.min(...pts.map(p=>p[0])),spreadY=Math.max(...pts.map(p=>p[1]))-Math.min(...pts.map(p=>p[1]));
+ let labels;
+ if(order.length>=6&&spreadX<90&&spreadY<90){
+  const sorted=[...order].sort((a,b)=>XY(a)[1]-XY(b)[1]||XY(a)[0]-XY(b)[0]),sideCounts=[Math.ceil(sorted.length/2),Math.floor(sorted.length/2)],sideRows=[0,0];
+  labels=sorted.map((b,i)=>{const side=i%2,row=sideRows[side]++,n=sideCounts[side],x=side?svgW-7:7,y=padT+16+(n<=1?0:row*(svgH-padT-padB-38)/(n-1)),[px,py]=XY(b),anc=side?'end':'start',tw=String(b.id).length*6.7+6,x1=side?x-tw:x;
+   return{b,x:px,y:py,lx:x,ly:y,anc,box:{x1,y1:y-10,x2:x1+tw,y2:y+3}}});
+ }else labels=order.map(b=>{
   const[x,y]=XY(b),txt=String(b.id),tw=txt.length*6.7+6;
   const cands=[
    [x+9,y-5,'start'],[x-9,y-5,'end'],[x+9,y+12,'start'],[x-9,y+12,'end'],
@@ -257,10 +259,10 @@ function renderRouteUI(geo,pick,dep,path,dKm,allKm,durMin,roadPolys,modeNote){
 
 function drawRoute(){
  const reqId=++routeReq;
- const geo=bins.filter(b=>isFinite(b.lat)&&isFinite(b.lon)&&Math.abs(b.lat)<=90&&Math.abs(b.lon)<=180&&!(b.lat===0&&b.lon===0));
+ const geo=bins.filter(b=>!b.stale&&isFinite(b.lat)&&isFinite(b.lon)&&Math.abs(b.lat)<=90&&Math.abs(b.lon)<=180&&!(b.lat===0&&b.lon===0));
  const pick=geo.filter(b=>b.pr=='Critical'||b.pr=='High'||(medium&&b.pr=='Medium'));
  $('route').innerHTML='';
- if(!geo.length){$('routetext').textContent='Add valid latitude and longitude columns to plan a route.';return}
+ if(!geo.length){$('routetext').textContent=bins.some(b=>b.stale)?'No fresh bins with valid coordinates. Upload current sensor readings to plan a route.':'Add valid latitude and longitude columns to plan a route.';return}
  if(!pick.length){$('routetext').textContent='No bins need collection right now.';return}
  const lats=geo.map(b=>b.lat),lons=geo.map(b=>b.lon),minLat=Math.min(...lats),minLon=Math.min(...lons);
  const dl=Math.max(...lats)-minLat||.01,dn=Math.max(...lons)-minLon||.01;
@@ -341,8 +343,8 @@ function bars(title,data){
 function render(){
  if(!rows.length)return;predict();
  $('rainv').textContent=$('rain').value+' mm';$('tempv').textContent=$('temp').value+' °C';
- const crit=bins.filter(b=>b.pr=='Critical').length,rate=bins.reduce((s,b)=>s+b.mean,0)/bins.length;
- $('stats').innerHTML=[[bins.length,'bins monitored'],[crit,'critical now'],[rate.toFixed(2)+'%/h','average filling rate'],[mae==null?'n/a':'±'+mae.toFixed(1)+' pts','model error on unseen data']].map(([v,l])=>`<div><div class="big">${v}</div><small>${l}</small></div>`).join('');
+ const fresh=bins.filter(b=>!b.stale),crit=bins.filter(b=>b.pr=='Critical').length,stale=bins.length-fresh.length,rate=fresh.length?fresh.reduce((s,b)=>s+b.mean,0)/fresh.length:0;
+ $('stats').innerHTML=[[bins.length,'bins monitored'],[crit,'critical now'],[stale,'stale readings (>48 h)'],[rate.toFixed(2)+'%/h','average filling rate (fresh bins)'],[mae==null?'n/a':'±'+mae.toFixed(1)+' pts','holdout model MAE']].map(([v,l])=>`<div><div class="big">${v}</div><small>${l}</small></div>`).join('');
  $('horizon').innerHTML=Object.keys(COL).map(p=>{const l=bins.filter(b=>b.pr==p);return`<div class="lane" style="--c:var(${COL[p]})"><b>${p} (${l.length})</b>${l.map(b=>`<div class="bin"><div class="tank" style="--f:${b.f}%"></div><div><b>${esc(b.id)}</b> ${Math.round(b.f)}%<br><small>${eta(b)}</small></div></div>`).join('')}</div>`}).join('');
  $('table').innerHTML='<tr><th>Bin<th>Location<th>Fill<th>Predicted overflow<th>Priority</tr>'+bins.map(b=>`<tr><td>${esc(b.id)}<td>${esc(b.loc)}<td>${Math.round(b.f)}%<td>${eta(b)}<td style="color:var(${COL[b.pr]})"><b>${b.pr}</b></tr>`).join('');
  const days='Sun Mon Tue Wed Thu Fri Sat'.split(' ');
@@ -362,6 +364,7 @@ function drawCharts(){
  drawCurve()}
 function drawCurve(){
  const b=bins.find(x=>x.id===$('pick').value);if(!b)return;
+ if(b.stale){$('curve').innerHTML='<p>Sensor data is stale. Upload current readings to view a forecast for this bin.</p>';return}
  const rain=+$('rain').value,temp=+$('temp').value,hol=+$('hol').checked;
  let f=b.projNow!=null?b.projNow:b.f,pts=[],startT=Math.max(now,b.t);
  for(let h=0;h<=48;h++){pts.push(`${35+h*7},${150-Math.min(100,f)*1.4}`);f+=Math.max(0,dot(W,feat(startT+h*HR,rain,temp,hol)))*b.mean}
@@ -434,7 +437,8 @@ const RANKED={
  loc:[/^(location|area|place|address|zone|ward|site)(_?name)?$/i,/location|area|place|address|zone/i],
  rain:[/rain|precip/i],
  temp:[/^temp(erature)?(_?c)?$/i,/temp/i],
- hol:[/holiday/i]
+ hol:[/holiday/i],
+ cap:[/capacity.?l|bin.?capacity|capacity|volume.?l/i]
 };
 
 function pickCol(head,patterns){
@@ -442,17 +446,23 @@ function pickCol(head,patterns){
  return -1;
 }
 
-const LABELS={id:'Bin id',t:'Date / Time',t2:'Time (if split)',f:'Fill %',lat:'Latitude',lon:'Longitude',loc:'Location',rain:'Rain',temp:'Temperature',hol:'Holiday'};
+const LABELS={id:'Bin id',t:'Date / Time',t2:'Time (if split)',f:'Fill % or liters',cap:'Capacity (L, if fill is liters)',lat:'Latitude',lon:'Longitude',loc:'Location',rain:'Rain',temp:'Temperature',hol:'Holiday'};
 
 function use(data,label,extraNote=''){
  rows=data;train();
- $('status').textContent=`${label}: ${rows.length} readings. Predictions start from ${new Date(now).toLocaleString()}.${extraNote}`;
+ $('status').textContent=`${label}: ${rows.length} readings. Predictions start from ${new Date(now).toLocaleString('en-IN')}.${extraNote}`;
  render()}
 
 function mapped(){
- const col={};document.querySelectorAll('#map select').forEach(s=>col[s.dataset.k]=+s.value);
- if(col.id<0||col.t<0||col.f<0){$('status').textContent='Choose the columns for id, time and fill below.';return}
- const preferMDY=inferMDY(raw.slice(1,250).map(r=>r[col.t]));
+ const col={};document.querySelectorAll('#map select').forEach(s=>col[s.dataset.k]=s.dataset.k==='dateformat'?s.value:+s.value);
+ if(col.id<0||col.t<0||col.f<0){
+  const hasLiterColumn=raw[0].some(h=>/(liter|litre|\(\s*l\s*\)|_l\b|\bliters?\b|\blitres?\b)/i.test(String(h)));
+  $('status').textContent=hasLiterColumn?'Select the liters column as Fill and map a Capacity (L) column to convert it to percent.':'Choose the columns for id, time and fill below.';return
+ }
+ const fillHeader=String(raw[0][col.f]||'');
+ const fillIsLiters=/(liter|litre|\(\s*l\s*\)|_l\b|\bliters?\b|\blitres?\b)/i.test(fillHeader);
+ if(fillIsLiters&&col.cap<0){$('status').textContent='This fill column is in liters. Map a Capacity (L) column to convert it to percent; no new data was loaded.';return}
+ const preferMDY=col.dateformat==='mdy'||(col.dateformat==='auto'&&inferMDY(raw.slice(1,250).map(r=>r[col.t])));
  const num=(r,k,d)=>{
   const rawVal=col[k]<0?'':String(r[col[k]]??'').trim();
   if(rawVal==='')return d;
@@ -472,13 +482,15 @@ function mapped(){
   }
   const t=when(tStr,preferMDY);
   let f=num(r,'f',NaN);
+  if(fillIsLiters){const capacity=num(r,'cap',NaN);if(!isFinite(capacity)||capacity<=0){dropped++;continue}f=f/capacity*100}
   if(!id||!isFinite(t)||!isFinite(f)||f<0){dropped++;continue}
   if(f>100){clamped++;f=100}
   data.push({id,t,f,lat:num(r,'lat',NaN),lon:num(r,'lon',NaN),loc:col.loc<0?'':String(r[col.loc]??'').trim(),rain:num(r,'rain',0),temp:num(r,'temp',30),hol:num(r,'hol',0)});
  }
  if(!data.length){$('status').textContent='No usable rows. Check the chosen columns and the date format.';return}
  const notes=[];
- if(preferMDY)notes.push('MM/DD/YYYY dates detected');
+ if(col.dateformat==='mdy')notes.push('MM/DD/YYYY date format selected');else if(preferMDY)notes.push('MM/DD/YYYY dates detected');
+ if(fillIsLiters)notes.push('liter readings converted using capacity');
  if(clamped)notes.push(`${clamped} fill values >100 clamped to 100%`);
  if(dropped)notes.push(`${dropped} invalid rows skipped`);
  use(data,'Your dataset',notes.length?` (${notes.join('; ')})`:'');
@@ -488,12 +500,13 @@ $('csv').onchange=async e=>{const file=e.target.files[0];if(!file)return;raw=par
  const head=raw[0].map(h=>h.trim());
  const hit={};
  Object.entries(RANKED).forEach(([k,pats])=>hit[k]=pickCol(head,pats));
+ if(hit.f>=0&&/(liter|litre|\(\s*l\s*\)|_l\b|\bliters?\b|\blitres?\b)/i.test(head[hit.f]))hit.f=-1;
  hit.t2=-1;
  if(hit.t>=0&&!/time/i.test(head[hit.t])){
   const splitIdx=head.findIndex((h,i)=>i!==hit.t&&/^time$|time.?of.?day|clock/i.test(h));
   if(splitIdx>=0)hit.t2=splitIdx;
  }
- $('map').innerHTML=Object.keys(LABELS).map(k=>{
+ $('map').innerHTML=`<label for="map_dateformat"><small>Date format for ambiguous dates</small><select id="map_dateformat" data-k="dateformat"><option value="auto">Auto detect / DD/MM</option><option value="mdy">MM/DD/YYYY</option></select></label>`+Object.keys(LABELS).map(k=>{
   return`<label for="map_${k}"><small>${LABELS[k]}</small> <select id="map_${k}" name="map_${k}" data-k="${k}"><option value="-1">none</option>${head.map((h,i)=>`<option value="${i}"${i==hit[k]?' selected':''}>${esc(h)}</option>`).join('')}</select></label>`;
  }).join('');
  mapped();e.target.value=''};
@@ -570,8 +583,9 @@ $('clearShots').onclick=()=>{
 
 $('test').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;
- const classes=[...new Set(shots.map(s=>s.l))];
- if(classes.length<2){$('result').textContent='Add training photos for at least 2 types first.';$('resultDetail').textContent='';return}
+ const counts={};shots.forEach(s=>counts[s.l]=(counts[s.l]||0)+1);
+ const classes=Object.keys(counts).filter(l=>counts[l]>=2);
+ if(classes.length<2){$('result').textContent='Add at least 2 training photos for each of at least 2 types first.';$('resultDetail').textContent='';return}
  try{
   const v=await vec(f);
   const byClass={};
@@ -586,15 +600,13 @@ $('test').onchange=async e=>{
    const centSim=dot(v,centroid.map(x=>x/cNorm));
    const best3=arr.map(sv=>dot(v,sv)).sort((a,b)=>b-a).slice(0,3);
    const knnSim=best3.reduce((a,b)=>a+b,0)/best3.length;
-   scores[c]=Math.exp((0.55*knnSim+0.45*centSim)*10);
+  scores[c]=Math.max(0,Math.min(1,0.55*knnSim+0.45*centSim));
   });
-  const total=Object.values(scores).reduce((a,b)=>a+b,0);
-  const ranked=Object.entries(scores).map(([l,sc])=>[l,sc/total*100]).sort((a,b)=>b[1]-a[1]);
+  const ranked=Object.entries(scores).sort((a,b)=>b[1]-a[1]);
   $('preview').src=URL.createObjectURL(f);$('preview').hidden=false;
-  const [topLbl,topPct]=ranked[0];
-  const lowNote=topPct<55?' (low confidence — try clearer lighting or more training photos)':'';
-  $('result').textContent=`Looks like ${topLbl} (${Math.round(topPct)}% match)${lowNote}`;
-  $('resultDetail').textContent=ranked.map(([l,p])=>`${l}: ${Math.round(p)}%`).join(' · ');
+  const [topLbl]=ranked[0];
+  $('result').textContent=`Closest training class: ${topLbl} (demo result; verify manually)`;
+  $('resultDetail').textContent='Similarity to training photos (not accuracy): '+ranked.map(([l,s])=>`${l}: ${Math.round(s*100)}%`).join(' · ');
  }catch{$('result').textContent='That image could not be read.';$('resultDetail').textContent=''}
  e.target.value=''};
 
